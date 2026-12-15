@@ -61,7 +61,7 @@ class MagikMakeTileSEGS:
                 mask_cache = np.zeros((512, 512)).astype(np.float32)
                 core.random_mask(mask_cache, (0, 0, 512, 512), factor=mask_irregularity, size=mask_quality)
             elif irregular_mask_mode == "All random fast":
-                mask_quality = 512
+                mask_quality = 128
 
         # compensate overlap/bbox_size for irregular mask
         if mask_irregularity > 0:
@@ -75,6 +75,10 @@ class MagikMakeTileSEGS:
             exclusion_mask = core.segs_to_combined_mask(filter_out_segs_opt)
             exclusion_mask = utils.make_3d_mask(exclusion_mask)
             exclusion_mask = utils.resize_mask(exclusion_mask, (ih, iw))
+            # resize_mask preserves a leading singleton dimension; tile masks
+            # are indexed as plain (h, w), so drop it before dilating.
+            if exclusion_mask.dim() == 3:
+                exclusion_mask = exclusion_mask[0]
             exclusion_mask = utils.dilate_mask(exclusion_mask.cpu().numpy(), filter_segs_dilation)
         else:
             exclusion_mask = None
@@ -83,6 +87,8 @@ class MagikMakeTileSEGS:
             and_mask = core.segs_to_combined_mask(filter_in_segs_opt)
             and_mask = utils.make_3d_mask(and_mask)
             and_mask = utils.resize_mask(and_mask, (ih, iw))
+            if and_mask.dim() == 3:
+                and_mask = and_mask[0]
             and_mask = utils.dilate_mask(and_mask.cpu().numpy(), filter_segs_dilation)
 
             a, b = core.mask_to_segs(and_mask, True, 1.0, False, 0)
@@ -102,7 +108,7 @@ class MagikMakeTileSEGS:
         if bbox_width > w:
             logging.info(
                 f"[Magik Make Tiles (SEGS)] bbox_width is greater than resolution "
-                f"(value changed: {bbox_width} => {w}"
+                f"(value changed: {bbox_width} => {w})"
             )
             bbox_width = w
 

@@ -1,6 +1,6 @@
 [project]
 name = "comfyui-magik-make-tiles-segs"
-version = "1.0.0"
+version = "1.0.1"
 description = 'Magik Make Tiles Segs'
 authors = [{name = "IA-gyz"}]
 license = {text = "MIT"}
