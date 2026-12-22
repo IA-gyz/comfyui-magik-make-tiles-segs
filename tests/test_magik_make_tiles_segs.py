@@ -22,8 +22,9 @@ modules/impact layout, verified read-only against
 - core.mask_to_segs is simplified to one SEG per mask channel (the node only
   consumes the combined=True path and reads b[0].crop_region).
 - core.random_mask fills the bbox region with thresholded noise and records
-  the size/factor it was called with, so irregular-mask mode tests can assert
-  which resolution each mode uses.
+  the size/factor/seed it was called with, so irregular-mask mode tests can
+  assert which resolution each mode uses and that each tile gets a distinct
+  seed (upstream MakeTileSEGS passes seed=j * n_horizontal + i).
 
     python3 tests/test_magik_make_tiles_segs.py
 """
@@ -56,7 +57,7 @@ ADAPTIVE_PASTE_CALLS = []
 # ---------------------------------------------------------------------------
 
 def _core_random_mask(mask, bbox, factor, size=128, seed=0):
-    RANDOM_MASK_CALLS.append({"size": size, "factor": factor})
+    RANDOM_MASK_CALLS.append({"size": size, "factor": factor, "seed": seed})
     x1, y1, x2, y2 = bbox
     rng = np.random.default_rng(seed)
     noise = rng.random((y2 - y1, x2 - x1)).astype(np.float32)
@@ -459,6 +460,21 @@ class TestIrregularMasks(unittest.TestCase):
                 self.assertEqual(len(RANDOM_MASK_CALLS), len(segs))
                 self.assertTrue(all(c["size"] == expected_size
                                     for c in RANDOM_MASK_CALLS))
+
+    def test_all_random_passes_varying_seed_per_tile(self):
+        # Regression: the port dropped the upstream seed argument
+        # (impact-pack segs_nodes.py: core.random_mask(..., seed=j * n_horizontal + i)),
+        # so every tile reused the default seed=0 and produced identical noise.
+        for mode in ["All random fast", "All random quality"]:
+            with self.subTest(mode=mode):
+                segs = self._run_mode(mode)
+                self.assertGreater(len(RANDOM_MASK_CALLS), 1)
+                self.assertTrue(all("seed" in c for c in RANDOM_MASK_CALLS))
+                seeds = [c["seed"] for c in RANDOM_MASK_CALLS]
+                self.assertEqual(len(set(seeds)), len(seeds),
+                                 f"seeds must vary per tile, got {seeds}")
+                # exact upstream formula: row-major tile index
+                self.assertEqual(seeds, list(range(len(segs))))
 
     def test_corner_padding_filled(self):
         # Edge tiles get a 1.0 pad strip (bbox/8 wide) so the irregular mask
